@@ -6,10 +6,9 @@ from typing import List
 
 # joblib is used to save Python/ML objects to disk.
 import joblib
+
 import numpy as np
 import scipy.sparse as sp
-
-# CountVectorizer turns text into a sparse matrix of term counts.
 from sklearn.feature_extraction.text import CountVectorizer
 
 # For progress bar.
@@ -27,8 +26,6 @@ LEXICAL_FILE = "bm25.joblib"
 EMBEDDINGS_FILE = "embeddings.joblib"
 META_FILE = "meta.json"
 
-# BM25 parameters (the usual defaults). K1 controls how fast repeated terms
-# stop adding score; B controls how much long chunks are penalised.
 BM25_K1 = 1.2
 BM25_B = 0.75
 

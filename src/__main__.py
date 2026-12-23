@@ -40,8 +40,9 @@ class Cli:
         raw_dir: str = DEFAULT_RAW_DIR,
         processed_dir: str = DEFAULT_PROCESSED_DIR,
     ) -> None:
-        """Ingest *raw_dir* and persist the index under *processed_dir*."""
+        """Index the raw source files under *raw_dir* into chunks of at most *max_chunk_size* characters, and save the indices under *processed_dir*."""
         size = int(max_chunk_size)
+
         if not 1 <= size <= MAX_CHUNK_WIDTH:
             raise ValueError(
                 f"max_chunk_size must be between 1 and {MAX_CHUNK_WIDTH}"
@@ -51,7 +52,7 @@ class Cli:
         indexer.build(Path(raw_dir), REPO_ROOT)
         indexer.save(Path(processed_dir))
         print(
-            f"Ingestion complete! {len(indexer.chunks)} chunks. "
+            f"Indexing complete! {len(indexer.chunks)} chunks. "
             f"Indices saved under {processed_dir}"
         )
 
@@ -281,7 +282,7 @@ def main() -> None:
     # Fire is a Python library that automatically turns your Python
     # functions/classes into a command-line interface (CLI).
     try:
-        fire.Fire(Cli, name="python -m src")
+        fire.Fire(Cli)
     except (FileNotFoundError, ValueError) as exc:
         # Expected user errors (missing index, bad argument) get a one-line
         # message and exit code 1 instead of a traceback.
