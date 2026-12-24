@@ -56,6 +56,7 @@ def _line_starts(text: str) -> List[int]:
 
     for line in text.splitlines(keepends=True):
         starts.append(starts[-1] + len(line))
+
     return starts
 
 
@@ -113,8 +114,11 @@ def _regions(text: str, boundaries: Sequence[int]) -> List[Region]:
     cuts = [0]
 
     for line_number in boundaries:
+        # `line_number` is 1-based, so we subtract 1 to get the corresponding index in `starts`.
+        # If the line number is out of bounds, we use the last index.
         index = starts[min(line_number - 1, len(starts) - 1)]
 
+        # We only add the cut if it's greater than the last cut to avoid duplicates.
         if index > cuts[-1]:
             cuts.append(index)
 
