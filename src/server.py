@@ -2,7 +2,7 @@
 
 Endpoints (interactive docs at /docs):
     GET  /health   liveness probe
-    GET  /stats    cache statistics
+    GET  /stats    index statistics
     POST /search   {"query": str, "k": int = 5}
     POST /answer   {"query": str, "k": int = 5, "max_new_tokens": int = 256}
 """
@@ -10,7 +10,6 @@ Endpoints (interactive docs at /docs):
 # To create lock
 import threading
 
-from functools import lru_cache
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -20,9 +19,6 @@ from pydantic import BaseModel, StrictInt
 from src.generator import MODEL_NAME, Generator, build_context
 from src.models import ScoredSource
 from src.retriever import Retriever
-
-# Max remembered answers
-ANSWER_CACHE_SIZE = 64
 
 
 class SearchRequest(BaseModel):
@@ -55,15 +51,11 @@ class RagService:
         )
         self.generator: Any = None
         self.lock = threading.Lock()
-        # Built per instance so the cache does not keep `self` alive globally.
-        self._compute = lru_cache(maxsize=ANSWER_CACHE_SIZE)(
-            self._compute_answer
-        )
 
     def retriever(self) -> Retriever:
-        """The shared retriever; a rebuilt index is reloaded automatically."""
+        """The retriever, loaded from the index on disk."""
         try:
-            return Retriever.load_cached(self.processed_dir)
+            return Retriever.load(self.processed_dir)
         except FileNotFoundError as exc:
             raise HTTPException(status_code=503, detail=str(exc))
 
@@ -71,14 +63,10 @@ class RagService:
         """Top-*k* sources for *query*, using hybrid (lexical + semantic) ranking."""
         return self.retriever().search_hybrid(query, k)
 
-    def answers_cached(self) -> int:
-        """Number of answers currently remembered."""
-        return int(self._compute.cache_info().currsize)
-
     def _compute_answer(
         self, query: str, k: int, max_new_tokens: int
     ) -> Dict[str, Any]:
-        """Retrieve and generate; wrapped by `lru_cache` in `__init__`."""
+        """Retrieve and generate an answer."""
         sources = self.search(query, k)
         context = build_context(self.repo_root, sources)
         if self.generator is None:
@@ -91,16 +79,12 @@ class RagService:
         }
 
     def answer(self, request: AnswerRequest) -> Dict[str, Any]:
-        """Sources and a grounded answer; repeated requests are cached."""
+        """Sources and a grounded answer."""
         # One request at a time: the model is loaded once and not thread-safe.
-        # The lock also makes the hit check below reliable.
         with self.lock:
-            hits_before = self._compute.cache_info().hits
-            result = self._compute(
+            return self._compute_answer(
                 request.query, request.k, request.max_new_tokens
             )
-            hit = self._compute.cache_info().hits > hits_before
-            return {**result, "cached": hit}
 
 
 def create_app(service: RagService) -> FastAPI:
@@ -116,9 +100,6 @@ def create_app(service: RagService) -> FastAPI:
         retriever = service.retriever()
         return {
             "chunks": len(retriever.sources),
-            "query_cache_hits": retriever.total_cache_hits(),
-            "query_cache_misses": retriever.total_cache_misses(),
-            "answers_cached": service.answers_cached(),
         }
 
     @app.post("/search")

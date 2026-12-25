@@ -17,34 +17,29 @@ There are no external services. Everything runs through a Python Fire CLI:
 `index`, `search`, `search_dataset`, `answer`, `answer_dataset`, `evaluate`,
 plus `serve` (bonus HTTP API).
 
-## Informations
-
-- a corpus is the collection of documents (or text data) that the system searches through to find relevant information to feed into the LLM's context before it generates an answer.
-
-- Indexing in a RAG system is the process of organizing your corpus into a structure that allows for fast, efficient search — so that when a query comes in, the system can quickly find the most relevant chunks instead of scanning the entire corpus every time.
-
 ## Instructions
 
 Requires Python 3.10+ and [`uv`](https://docs.astral.sh/uv/). The vLLM corpus
-must be under `data/raw/vllm-0.10.1/` and the datasets under `data/datasets/`
-(both are supplied with the subject and git-ignored).
+must be under `data/raw/vllm-0.10.1/` and the datasets under `data/datasets/`.
 
 ```bash
-uv sync                                                   # install dependencies
-uv run python -m src index --max_chunk_size 2000          # build the index
+# install dependencies
+uv sync
 
+# build the index
+uv run python -m src index --max_chunk_size 2000
+
+# Retrieve the most relevant chunks
 uv run python -m src search_dataset \
     --dataset_path data/datasets/UnansweredQuestions/dataset_docs_public.json \
     --k 10 \
     --save_directory data/output/search_results/UnansweredQuestions
 
+# Provide the chunks to the LLM to get the answers
 uv run python -m src answer_dataset \
     --student_search_results_path data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
     --save_directory data/output/search_results_and_answer/UnansweredQuestions
 ```
-
-Makefile targets: `install`, `run` (`ARGS="..."`), `debug`, `lint`,
-`lint-strict`, `test`, `index`, `search` (`Q="..."`), `clean`.
 
 ## Example usage
 
@@ -55,17 +50,12 @@ uv run python -m src search "How do I load a LoRA adapter?" --k 5
 # One question: sources, then a grounded answer from Qwen3-0.6B
 uv run python -m src answer "Which endpoint loads a LoRA adapter at runtime?" --k 5
 
-# Own recall@k against the answer key (for iteration only)
+# Own recall@k against the answer key
 uv run python -m src evaluate \
     --student_search_results_path data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
     --dataset_path data/datasets/AnsweredQuestions/dataset_docs_public.json \
     --k 10
 ```
-
-Degenerate input never produces a traceback: an empty query prints
-`No results.`; `k <= 0` returns no results; a missing file, malformed JSON, an
-unbuilt index or `--max_chunk_size` outside 1..2000 print `error: <message>` on
-stderr and exit with code 1.
 
 ## Bonus features
 
@@ -84,8 +74,12 @@ by their maximum, then combined as `alpha * bm25 + (1 - alpha) * semantic` with
 `--alpha` changes the weight:
 
 ```bash
-uv run python -m src search "How do I load a LoRA adapter?" --k 5                 # hybrid
-uv run python -m src search "How do I load a LoRA adapter?" --k 5 --mode lexical  # BM25 only
+# hybrid
+uv run python -m src search "How do I load a LoRA adapter?" --k 5
+
+# BM25 only
+uv run python -m src search "How do I load a LoRA adapter?" --k 5 --mode lexical
+
 uv run python -m src search_dataset --dataset_path <file> --k 10 --alpha 0.5
 ```
 
@@ -101,40 +95,6 @@ curl -X POST localhost:8000/answer -H 'Content-Type: application/json' \
     -d '{"query": "Which endpoint loads a LoRA adapter?", "k": 3}'
 curl localhost:8000/health ; curl localhost:8000/stats
 ```
-
-The `Content-Type: application/json` header is required: without it curl sends
-form data and the server answers `422`. `POST /search` returns the ranked
-sources (hybrid ranking), `POST /answer` returns `{"answer": ...}` (the model is
-loaded on the first request and kept in memory). Invalid bodies (bad JSON, wrong types) return `422`, an absurd
-`max_new_tokens` returns `400`, an unbuilt index returns `503`; the server never
-prints a traceback. It binds to `127.0.0.1` by default.
-
-# Moulinette Usage
-
-```shell
-uv run python -m src search_dataset \
-  --dataset_path data/datasets/UnansweredQuestions/dataset_docs_public.json \
-  --k 10 \
-  --save_directory data/output/search_results/UnansweredQuestions
-
-./moulinette evaluate_student_search_results \
-  data/output/search_results/UnansweredQuestions/dataset_docs_public.json \
-  data/datasets/AnsweredQuestions/dataset_docs_public.json \
-  --k 10 --max_context_length 2000
-```
-
-**Caching**:
-
-- *Query cache*: `Retriever` keeps an LRU of the last 256 `(query, k)` results
-  per mode (hybrid results are also keyed by `alpha`), so a repeated query skips
-  vectorising and scoring (about 49 ms cold, 1.7 ms
-  cached over HTTP, on the real index).
-- *Index cache*: `Retriever.load_cached` keeps the loaded index in memory and
-  reloads it automatically when `data/processed/` is rebuilt, so the server does
-  not re-read the index per request (loading takes about 0.14 s).
-- *Answer cache*: `/answer` keeps the last 64 answers, so a repeated question is
-  returned instantly instead of re-running the model (33 s -> 0 s in a test).
-- `GET /stats` reports the cache hit and miss counters.
 
 ## System architecture
 

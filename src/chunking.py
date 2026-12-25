@@ -146,6 +146,7 @@ def _pack(
             packed.append((start, end))
 
     tail = limit - budget
+
     return [
         (start, min(text_length, end + tail))
         if end - start <= budget
@@ -158,11 +159,11 @@ def _cut(
     file_path: str, text: str, regions: Sequence[Region], max_chunk_size: int
 ) -> List[Chunk]:
     """Emit one chunk per region, windowing any region that is too wide."""
+    # The budget is the maximum size of a chunk, minus the overlap.
     budget = max(1, max_chunk_size - int(max_chunk_size * OVERLAP_RATIO))
 
     chunks: List[Chunk] = []
 
-    # `budget` means the preferred maximum chunk size
     for start, end in _pack(regions, budget, max_chunk_size, len(text)):
         piece = text[start:end]
         if not piece.strip():

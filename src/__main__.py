@@ -232,7 +232,7 @@ class Cli:
         service = RagService(REPO_ROOT, Path(str(processed_dir)),
                              str(model_name))
         # Fail fast, with a clear message, if the index is missing.
-        Retriever.load_cached(Path(str(processed_dir)))
+        Retriever.load(Path(str(processed_dir)))
         import uvicorn
 
         print(f"Serving on http://{host}:{int(port)} (Ctrl+C to stop)")

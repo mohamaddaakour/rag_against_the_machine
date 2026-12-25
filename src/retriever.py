@@ -1,11 +1,7 @@
 """Load a persisted index and rank chunks against a query."""
 
-# a dictionary that remembers insertion order. It is used to build the query cache.
-from collections import OrderedDict
-
-from functools import lru_cache
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List
 
 import joblib
 import numpy as np
@@ -17,9 +13,6 @@ from src.models import MinimalSource, ScoredSource
 
 # Process at most 64 queries at a time.
 BATCH_SIZE = 64
-
-# Number of (query, k) results kept in memory per retriever.
-QUERY_CACHE_SIZE = 256
 
 # Default weight on the lexical score when fusing lexical + semantic
 # scores in hybrid mode; (1 - DEFAULT_ALPHA) goes to the semantic score.
@@ -53,26 +46,6 @@ class Retriever:
         self.matrix = matrix
         self.embedding_model_name = embedding_model_name
         self.embeddings = embeddings
-        self._query_cache: "OrderedDict[Tuple[str, int], List[ScoredSource]]" = (
-            OrderedDict()
-        )
-        # Separate cache for semantic queries: a (query, k) key must not
-        # collide between the lexical and semantic rankings.
-        self._semantic_query_cache: (
-            "OrderedDict[Tuple[str, int], List[ScoredSource]]"
-        ) = OrderedDict()
-        # Hybrid results depend on alpha too, so it's part of the cache key.
-        self._hybrid_query_cache: (
-            "OrderedDict[Tuple[str, int, float], List[ScoredSource]]"
-        ) = OrderedDict()
-
-        # Used for statistics
-        self.cache_hits = 0
-        self.cache_misses = 0
-        self.semantic_cache_hits = 0
-        self.semantic_cache_misses = 0
-        self.hybrid_cache_hits = 0
-        self.hybrid_cache_misses = 0
 
     @classmethod
     def load(cls, processed_dir: Path) -> "Retriever":
@@ -115,38 +88,6 @@ class Retriever:
             embed_payload["embeddings"],
         )
 
-    @classmethod
-    def load_cached(cls, processed_dir: Path) -> "Retriever":
-        """Like `load`, but reuse the in-memory retriever while the index
-        files are unchanged; a rebuilt index is picked up automatically.
-
-        Raises:
-            FileNotFoundError: If the index has not been built yet.
-        """
-        return _load_index(processed_dir.resolve(), _index_stamp(processed_dir))
-
-    def clear_cache(self) -> None:
-        """Forget every cached query result, in every mode."""
-        self._query_cache.clear()
-        self._semantic_query_cache.clear()
-        self._hybrid_query_cache.clear()
-        self.cache_hits = 0
-        self.cache_misses = 0
-        self.semantic_cache_hits = 0
-        self.semantic_cache_misses = 0
-        self.hybrid_cache_hits = 0
-        self.hybrid_cache_misses = 0
-
-    def total_cache_hits(self) -> int:
-        """Query-cache hits across the lexical, semantic and hybrid modes."""
-        return self.cache_hits + self.semantic_cache_hits + self.hybrid_cache_hits
-
-    def total_cache_misses(self) -> int:
-        """Query-cache misses across the lexical, semantic and hybrid modes."""
-        return (
-            self.cache_misses + self.semantic_cache_misses + self.hybrid_cache_misses
-        )
-
     def search(self, query: str, k: int = 10) -> List[ScoredSource]:
         """Top-*k* sources for *query*, best first.
 
@@ -168,20 +109,8 @@ class Retriever:
         if k <= 0:
             return results
 
-        # Indexes of not blank queries that worth scoring at all, minus the
-        # ones answered from the query cache.
-        live: List[int] = []
-        for i, q in enumerate(queries):
-            if not q.strip():
-                continue
-            cached = self._query_cache.get((q, k))
-            if cached is not None:
-                self._query_cache.move_to_end((q, k))
-                results[i] = list(cached)
-                self.cache_hits += 1
-            else:
-                # live holds the queries that had to be computed just now.
-                live.append(i)
+        # Indexes of not blank queries that are worth scoring at all.
+        live: List[int] = [i for i, q in enumerate(queries) if q.strip()]
 
         for start in tqdm(
             range(0, len(live), BATCH_SIZE),
@@ -206,12 +135,6 @@ class Retriever:
                     continue
                 results[query_index] = self._top_k(scores[:, column], k)
 
-        # To cache the new computed query retrieval, for the next time
-        for i in live:
-            self.cache_misses += 1
-            self._query_cache[(queries[i], k)] = list(results[i])
-            if len(self._query_cache) > QUERY_CACHE_SIZE:
-                self._query_cache.popitem(last=False)
         return results
 
     def search_semantic(self, query: str, k: int = 10) -> List[ScoredSource]:
@@ -231,17 +154,7 @@ class Retriever:
         if k <= 0:
             return results
 
-        live: List[int] = []
-        for i, q in enumerate(queries):
-            if not q.strip():
-                continue
-            cached = self._semantic_query_cache.get((q, k))
-            if cached is not None:
-                self._semantic_query_cache.move_to_end((q, k))
-                results[i] = list(cached)
-                self.semantic_cache_hits += 1
-            else:
-                live.append(i)
+        live: List[int] = [i for i, q in enumerate(queries) if q.strip()]
 
         if live:
             model = load_embedding_model(self.embedding_model_name)
@@ -256,12 +169,6 @@ class Retriever:
 
             for column, query_index in enumerate(live):
                 results[query_index] = self._top_k(scores[:, column], k)
-
-        for i in live:
-            self.semantic_cache_misses += 1
-            self._semantic_query_cache[(queries[i], k)] = list(results[i])
-            if len(self._semantic_query_cache) > QUERY_CACHE_SIZE:
-                self._semantic_query_cache.popitem(last=False)
 
         return results
 
@@ -288,17 +195,7 @@ class Retriever:
         if k <= 0:
             return results
 
-        live: List[int] = []
-        for i, q in enumerate(queries):
-            if not q.strip():
-                continue
-            cached = self._hybrid_query_cache.get((q, k, alpha))
-            if cached is not None:
-                self._hybrid_query_cache.move_to_end((q, k, alpha))
-                results[i] = list(cached)
-                self.hybrid_cache_hits += 1
-            else:
-                live.append(i)
+        live: List[int] = [i for i, q in enumerate(queries) if q.strip()]
 
         # Load the model before the progress bar starts, so its loading
         # output doesn't break the bar, and so it's loaded once, not per batch.
@@ -335,12 +232,6 @@ class Retriever:
 
                 combined = alpha * norm_lex + (1 - alpha) * norm_sem
                 results[query_index] = self._top_k(combined, k)
-
-        for i in live:
-            self.hybrid_cache_misses += 1
-            self._hybrid_query_cache[(queries[i], k, alpha)] = list(results[i])
-            if len(self._hybrid_query_cache) > QUERY_CACHE_SIZE:
-                self._hybrid_query_cache.popitem(last=False)
 
         return results
 
@@ -397,29 +288,6 @@ class Retriever:
                 )
             )
         return ranked
-
-
-@lru_cache(maxsize=1)
-def _load_index(processed_dir: Path, stamp: Tuple[int, int, int]) -> Retriever:
-    """Load the index once per (directory, stamp); a rebuild changes the stamp,
-    so it is a new key and the old retriever is dropped from the cache.
-
-    *stamp* is unused in the body: it only exists to be part of the cache key.
-    """
-    return Retriever.load(processed_dir)
-
-
-def _index_stamp(processed_dir: Path) -> Tuple[int, int, int]:
-    """Modification times of the index files, to detect a rebuilt index."""
-    try:
-        return (
-            # Asks the OS when the file was last modified, in nanoseconds.
-            (processed_dir / CHUNKS_FILE).stat().st_mtime_ns,
-            (processed_dir / LEXICAL_FILE).stat().st_mtime_ns,
-            (processed_dir / EMBEDDINGS_FILE).stat().st_mtime_ns,
-        )
-    except OSError:
-        return (0, 0, 0)
 
 
 def _overlap(a: MinimalSource, b: MinimalSource) -> float:
