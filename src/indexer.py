@@ -97,10 +97,8 @@ class Indexer:
         if not self.chunks:
             raise ValueError("No chuncks provided by build()")
 
-        # Create the directory
         processed_dir.mkdir(parents=True, exist_ok=True)
 
-        # Join the two paths
         chunks_path = processed_dir / CHUNKS_FILE
 
         with chunks_path.open(mode="w", encoding="utf-8", newline="\n") as handle:
