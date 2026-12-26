@@ -76,15 +76,18 @@ class Cli:
             raise ValueError("mode must be 'lexical', 'semantic', or 'hybrid'")
 
         retriever = Retriever.load(Path(processed_dir))
+
         if mode == "lexical":
             sources = retriever.search(str(query), int(k))
         elif mode == "semantic":
             sources = retriever.search_semantic(str(query), int(k))
         else:
             sources = retriever.search_hybrid(str(query), int(k), float(alpha))
+
         if not sources:
             print("No results.")
             return
+
         for rank, source in enumerate(sources, start=1):
             print(
                 f"{rank:2d}  {source.file_path}  "

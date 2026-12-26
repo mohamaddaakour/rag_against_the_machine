@@ -62,6 +62,7 @@ class Retriever:
             raise FileNotFoundError(
                 f"no index in {processed_dir} - run: python -m src index"
             )
+
         if not embeddings_path.exists():
             raise FileNotFoundError(
                 f"no semantic index in {processed_dir} - rebuild with: "
@@ -71,11 +72,13 @@ class Retriever:
         sources: List[MinimalSource] = []
 
         with chunks_path.open(encoding="utf-8") as handle:
-            # Iterate the file line by line.
             for line in handle:
                 if line.strip():
                     sources.append(MinimalSource.model_validate_json(line))
 
+        # Load the lexical and semantic indices from disk. The lexical index is a
+        # sparse matrix of BM25 weights, and the semantic index is a dense matrix
+        # of embeddings.
         payload: Dict[str, Any] = joblib.load(lexical_path)
         embed_payload: Dict[str, Any] = joblib.load(embeddings_path)
 
@@ -242,7 +245,10 @@ class Retriever:
         say which terms it contains; repeating a word in the question
         doesn't count it twice.
         """
+        # The vectorizer was fit on the indexed chunks, so it knows the
+        # vocabulary and how to turn a query into a sparse vector of 0/1
         vectors = self.vectorizer.transform(texts)
+
         vectors.data[:] = 1.0
         return vectors
 
