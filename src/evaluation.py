@@ -13,9 +13,12 @@ REPORTED_K = (1, 3, 5, 10)
 def iou(first_a: int, last_a: int, first_b: int, last_b: int) -> float:
     """Intersection over union of two half-open character spans."""
     intersection = max(0, min(last_a, last_b) - max(first_a, first_b))
+
     union = (last_a - first_a) + (last_b - first_b) - intersection
+
     if union <= 0:
         return 0.0
+
     return intersection / union
 
 
@@ -82,5 +85,7 @@ def recall_at_k(
             question_recall(q.sources, results.get(q.question_id, []), k)
             for q in answered
         ]
+
         scores[k] = sum(per_question) / len(per_question)
+
     return scores
