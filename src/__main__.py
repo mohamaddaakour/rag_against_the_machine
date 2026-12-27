@@ -170,6 +170,7 @@ class Cli:
         query = str(query)
         retriever = Retriever.load(Path(processed_dir))
         sources = retriever.search(query, int(k))
+
         for rank, source in enumerate(sources, start=1):
             print(
                 f"{rank:2d}  {source.file_path}  "
@@ -178,9 +179,11 @@ class Cli:
             )
 
         context = build_context(REPO_ROOT, sources)
+
         print(f"\nLoading {model_name} ...")
+
         generator = Generator.load(str(model_name))
-        print()
+
         print(generator.answer(query, context, int(max_new_tokens)))
 
     def answer_dataset(

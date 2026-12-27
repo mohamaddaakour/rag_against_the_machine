@@ -32,6 +32,7 @@ def read_span(repo_root: Path, source: MinimalSource) -> str:
 
     with path.open(encoding="utf-8", errors="replace", newline="") as handle:
         text = handle.read()
+
     return text[source.first_character_index:source.last_character_index]
 
 
@@ -46,13 +47,18 @@ def build_context(
 
     for source in sources:
         span = read_span(repo_root, source).strip()
+
         if not span:
             continue
+
         block = f"--- {source.file_path} ---\n{span}"
+
         if used + len(block) > max_chars:
             break
+
         blocks.append(block)
         used += len(block)
+
     return "\n\n".join(blocks)
 
 

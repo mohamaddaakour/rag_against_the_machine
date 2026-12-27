@@ -250,6 +250,7 @@ class Retriever:
         vectors = self.vectorizer.transform(texts)
 
         vectors.data[:] = 1.0
+
         return vectors
 
     def _top_k(self, scores: Any, k: int) -> List[ScoredSource]:
@@ -300,10 +301,14 @@ def _overlap(a: MinimalSource, b: MinimalSource) -> float:
     """Share of the smaller span covered by the other, 0 across files."""
     if a.file_path != b.file_path:
         return 0.0
+
     inter = min(a.last_character_index, b.last_character_index) - max(
         a.first_character_index, b.first_character_index
     )
+
     smaller = min(a.width, b.width)
+
     if inter <= 0 or smaller <= 0:
         return 0.0
+
     return inter / smaller
