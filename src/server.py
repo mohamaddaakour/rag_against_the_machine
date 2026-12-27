@@ -98,6 +98,7 @@ def create_app(service: RagService) -> FastAPI:
     @app.get("/stats")
     def stats() -> Dict[str, int]:
         retriever = service.retriever()
+
         return {
             "chunks": len(retriever.sources),
         }
@@ -105,6 +106,7 @@ def create_app(service: RagService) -> FastAPI:
     @app.post("/search")
     def search(request: SearchRequest) -> Dict[str, Any]:
         sources = service.search(request.query, request.k)
+
         return {
             "query": request.query,
             "k": request.k,
